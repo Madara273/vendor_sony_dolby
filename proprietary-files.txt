@@ -9,16 +9,6 @@ vendor/etc/vintf/manifest/vendor.dolby.hardware.dms.xml
 vendor/etc/vintf/manifest/vendor.dolby.media.c2@1.0-service.xml
 
 # 64-bit Vendor Libraries
-# 32-bit dependencies and effects for legacy audio HALs
-vendor/lib/libdapparamstorage.so
-vendor/lib/libdlbpreg.so
-vendor/lib/vendor.dolby.hardware.dms@2.0.so
-vendor/lib/soundfx/libdlbvol.so
-vendor/lib/soundfx/libswdap.so|0dded004fcf5295786d5ea7a274446d4f6634722
-vendor/lib/soundfx/libswgamedap.so
-vendor/lib/soundfx/libswvqe.so
-
-# 64-bit libraries
 vendor/lib64/libcodec2_soft_ac4dec.so
 vendor/lib64/libcodec2_soft_ddpdec.so
 vendor/lib64/libcodec2_soft_dolby.so
