@@ -18,6 +18,7 @@
     <string name="dolby_max">Максимум</string>
     <string name="dolby_unknown">Невідомо</string>
     <string name="dolby_on_with_profile">Увімк (%1$s)</string>
+    <string name="dolby_settings_unavailable">Налаштування Dolby Atmos недоступні.</string>
     <string name="dolby_category_settings">Тонке налаштування</string>
     <string name="dolby_category_adv_settings">Додаткові налаштування</string>
     <string name="dolby_adv_settings_footer">Виберіть інший профіль, щоб відкрити додаткові налаштування.</string>
@@ -191,4 +192,23 @@
     <string name="app_profile_conflict_toast">Налаштування за пристроями вимкнено — не працюють разом із профілями додатків</string>
     <string name="app_profile_conflict_summary">⚠ Недоступно, поки ввімкнено профілі додатків</string>
     <string name="device_state_memory_section_title">Для різних пристроїв</string>
+    <string name="dolby_autoeq_selected">Вибраний профіль</string>
+    <string name="dolby_autoeq_search_hint">Пошук серед понад 8 000 профілів…</string>
+    <string name="dolby_autoeq_currently_applied">Зараз застосовано</string>
+    <string name="dolby_autoeq_preset_name">AutoEQ: %1$s</string>
+    <string name="band_tuner_desc">Перемикайте смуги й точно налаштовуйте підсилення з кроком 0,1 дБ</string>
+    <string name="band_tuner_decrement">−0,1 дБ</string>
+    <string name="band_tuner_previous">Попередня смуга</string>
+    <string name="dolby_autoeq_clear">Очистити пошук</string>
+    <string name="band_tuner_increment">+0,1 дБ</string>
+    <string name="band_tuner">Точне налаштування смуг</string>
+    <string name="band_tuner_next">Наступна смуга</string>
+    <string name="dolby_autoeq_active">Активний профіль</string>
+    <string name="dolby_autoeq_applied">AutoEQ застосовано для %1$s</string>
+    <string name="band_tuner_reset">0 дБ</string>
+    <string name="dolby_autoeq_search">Пошук</string>
+    <string name="band_tuner_position">Смуга %1$d з %2$d</string>
+    <string name="band_tuner_label">Смуга %1$d · %2$s</string>
+    <string name="dolby_autoeq_title">Застосувати профіль AutoEQ</string>
+    <string name="dolby_summary">Пориньте в об’ємний звук</string>
 </resources>

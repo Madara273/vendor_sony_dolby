@@ -52,13 +52,19 @@ class DeviceStateManager(private val context: Context) {
     }
 
     fun saveSnapshot(deviceKey: String, repository: DolbyRepository) {
+        val enabled = try {
+            repository.readDolbyEnabled()
+        } catch (e: RuntimeException) {
+            DolbyConstants.dlog(TAG, "Skipping snapshot while Dolby is unavailable: ${e.message}")
+            return
+        }
         val profile = repository.getCurrentProfile()
         val prefs = getDevicePrefs(deviceKey)
         val editor = prefs.edit()
 
         editor.putInt(KEY_VERSION, SNAPSHOT_VERSION)
 
-        editor.putBoolean(KEY_DOLBY_ENABLED, repository.getDolbyEnabled())
+        editor.putBoolean(KEY_DOLBY_ENABLED, enabled)
         editor.putInt(KEY_PROFILE, profile)
 
         editor.putInt(KEY_IEQ, repository.getIeqPreset(profile))
@@ -108,6 +114,13 @@ class DeviceStateManager(private val context: Context) {
             DolbyConstants.dlog(TAG,
                 "Snapshot version mismatch for $deviceKey: stored=$storedVersion current=$SNAPSHOT_VERSION — discarding")
             clearSnapshot(deviceKey)
+            return false
+        }
+
+        try {
+            repository.readDolbyEnabled()
+        } catch (e: RuntimeException) {
+            DolbyConstants.dlog(TAG, "Deferring snapshot restore while Dolby is unavailable: ${e.message}")
             return false
         }
 

@@ -22,7 +22,14 @@ import kotlinx.coroutines.flow.asStateFlow
 class DolbyRepository(private val context: Context) : AutoCloseable {
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
-    private var dolbyEffect = createDolbyEffect()
+    private val effectLock = Any()
+    private var openedEffect: DolbyAudioEffect? = null
+    private val dolbyEffect: DolbyAudioEffect
+        get() = synchronized(effectLock) {
+            check(!isReleased) { "Dolby repository is closed" }
+            // The audio HAL may still be starting when a service creates the repository.
+            openedEffect ?: createDolbyEffect().also { openedEffect = it }
+        }
     
     private val defaultPrefs = context.getSharedPreferences("dolby_prefs", Context.MODE_PRIVATE)
     private val presetsPrefs = context.getSharedPreferences(DolbyConstants.PREF_FILE_PRESETS, Context.MODE_PRIVATE)
@@ -36,7 +43,7 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     val stereoWideningSupported = context.resources.getBoolean(R.bool.dolby_stereo_widening_supported)
     val volumeLevelerSupported = context.resources.getBoolean(R.bool.dolby_volume_leveler_supported)
     
-    private var isReleased = false
+    @Volatile private var isReleased = false
     
     private var cachedPresets: List<EqualizerPreset>? = null
     private val presetCacheLock = Any()
@@ -51,20 +58,20 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     }
 
     private fun checkEffect() {
-        if (isReleased) {
-            DolbyConstants.dlog(TAG, "Repository released, skipping effect check")
-            return
-        }
-        
-        try {
-            if (!dolbyEffect.hasControl()) {
+        synchronized(effectLock) {
+            val effect = dolbyEffect
+            val hasControl = try {
+                effect.hasControl()
+            } catch (e: RuntimeException) {
+                releaseEffect()
+                throw e
+            }
+            if (!hasControl) {
                 DolbyConstants.dlog(TAG, "Lost audio effect control, recreating")
-                dolbyEffect.release()
-                dolbyEffect = createDolbyEffect()
+                releaseEffect()
+                openedEffect = createDolbyEffect()
                 restoreSavedProfileIfNeeded()
             }
-        } catch (e: Exception) {
-            DolbyConstants.dlog(TAG, "Error checking effect: ${e.message}")
         }
     }
 
@@ -121,19 +128,16 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
     }
 
     fun applySavedState() {
-        checkEffect()
-        val enabled = defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
         try {
+            checkEffect()
+            val enabled = defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
             dolbyEffect.dsOn = enabled
-        } catch (e: Exception) {
-            // The effect HAL can reject the parameter write while audio is still coming up
-            // (UnsupportedOperationException from AudioEffect.checkStatus); the next device or
-            // playback callback calls this again.
+            if (enabled) {
+                restoreSavedProfileIfNeeded()
+            }
+        } catch (e: RuntimeException) {
+            // The next playback or device callback retries if the audio HAL is starting.
             DolbyConstants.dlog(TAG, "Failed to apply saved state: ${e.message}")
-            return
-        }
-        if (enabled) {
-            restoreSavedProfileIfNeeded()
         }
     }
 
@@ -153,9 +157,19 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         }
     }
 
+    fun readDolbyEnabled(): Boolean = synchronized(effectLock) {
+        val effect = dolbyEffect
+        try {
+            effect.dsOn
+        } catch (e: RuntimeException) {
+            releaseEffect()
+            throw e
+        }
+    }
+
     fun getDolbyEnabled(): Boolean {
         return try {
-            dolbyEffect.dsOn
+            readDolbyEnabled()
         } catch (e: Exception) {
             DolbyConstants.dlog(TAG, "Error getting Dolby enabled state: ${e.message}")
             false
@@ -901,20 +915,22 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         }
     }
     
-    private fun release() {
-        if (!isReleased) {
-            DolbyConstants.dlog(TAG, "Releasing repository resources")
+    override fun close() {
+        synchronized(effectLock) {
+            if (isReleased) return
             isReleased = true
-            try {
-                dolbyEffect.release()
-            } catch (e: Exception) {
-                DolbyConstants.dlog(TAG, "Error releasing effect: ${e.message}")
-            }
+            releaseEffect()
         }
     }
-    
-    override fun close() {
-        release()
+
+    private fun releaseEffect() {
+        val effect = openedEffect
+        openedEffect = null
+        try {
+            effect?.release()
+        } catch (e: RuntimeException) {
+            DolbyConstants.dlog(TAG, "Error releasing effect: ${e.message}")
+        }
     }
 
     companion object {

@@ -9,7 +9,8 @@ $(call inherit-product, vendor/sony/dolby/dolby-vendor.mk)
 DOLBY_PATH := vendor/sony/dolby
 
 # Configs: dax-default-<device>.xml when the device has its own speaker tuning
-DOLBY_DAX_XML := $(firstword $(wildcard $(DOLBY_PATH)/configs/dolby/dax-default-$(patsubst lineage_%,%,$(TARGET_PRODUCT)).xml) \
+DOLBY_DAX_DEVICE := $(patsubst matrixx_%,%,$(patsubst lineage_%,%,$(TARGET_PRODUCT)))
+DOLBY_DAX_XML := $(firstword $(wildcard $(DOLBY_PATH)/configs/dolby/dax-default-$(DOLBY_DAX_DEVICE).xml) \
     $(DOLBY_PATH)/configs/dolby/dax-default.xml)
 
 PRODUCT_COPY_FILES += \
@@ -19,6 +20,9 @@ PRODUCT_COPY_FILES += \
 # Dolby
 PRODUCT_PACKAGES += \
    LunarisDolby
+
+# Enable the compatible Qualcomm HAL path only for products including this Dolby stack.
+$(call soong_config_set,qtiaudio,feature_dolby_spatializer,true)
 
 # Overlay-RRO
 PRODUCT_PACKAGES += \
