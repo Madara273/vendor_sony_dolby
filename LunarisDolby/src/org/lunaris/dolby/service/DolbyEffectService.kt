@@ -14,6 +14,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Handler
+import android.os.Looper
 import android.content.SharedPreferences
 import android.os.IBinder
 import android.util.Log
@@ -29,10 +30,13 @@ class DolbyEffectService : Service() {
     }
     private val isDeviceStateMemoryEnabled: Boolean
         get() = dolbyPrefs.getBoolean(DolbyConstants.PREF_DEVICE_STATE_MEMORY, false)
-    private val handler = Handler()
+    private val handler = Handler(Looper.getMainLooper())
     private lateinit var repository: DolbyRepository
     private lateinit var deviceStateManager: DeviceStateManager
     private var previousActiveDevice: AudioDeviceInfo? = null
+    private var restoreAttempt = 0
+    private var restoreSnapshotPending = false
+    private val retryRestore = Runnable { restoreActiveOutput() }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
@@ -56,8 +60,8 @@ class DolbyEffectService : Service() {
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
             val isActive = configs?.any { it.isActive } == true
-            if (isActive) {
-                repository.applySavedState()
+            if (isActive && !handler.hasCallbacks(retryRestore)) {
+                requestRestore()
             }
         }
     }
@@ -66,19 +70,8 @@ class DolbyEffectService : Service() {
         super.onCreate()
         repository = DolbyRepository(this)
         deviceStateManager = DeviceStateManager(this)
-        val currentDevice = getCurrentOutputDevice()
-        if (currentDevice != null) {
-            previousActiveDevice = currentDevice
-            if (isDeviceStateMemoryEnabled) {
-                val key = deviceStateManager.deviceKey(currentDevice)
-                val restored = deviceStateManager.restoreSnapshot(key, repository)
-                if (!restored) repository.applySavedState()
-            } else {
-                repository.applySavedState()
-            }
-        } else {
-            repository.applySavedState()
-        }
+        previousActiveDevice = getCurrentOutputDevice()
+        requestRestore(restoreSnapshot = true)
 
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, handler)
         audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
@@ -88,6 +81,7 @@ class DolbyEffectService : Service() {
     private fun handleDeviceChange() {
         val newDevice = getCurrentOutputDevice()
         val oldDevice = previousActiveDevice
+        if (newDevice?.id == oldDevice?.id) return
 
         if (oldDevice != null) {
             if (isDeviceStateMemoryEnabled) {
@@ -97,24 +91,32 @@ class DolbyEffectService : Service() {
             }
         }
 
-        if (newDevice != null) {
-            val newKey = deviceStateManager.deviceKey(newDevice)
-            if (isDeviceStateMemoryEnabled) {
-                Log.d(TAG, "Restoring snapshot for new device: $newKey")
-                val restored = deviceStateManager.restoreSnapshot(newKey, repository)
-                if (!restored) {
-                    Log.d(TAG, "First time device, applying saved state as base")
-                    repository.applySavedState()
-                }
-            } else {
-                Log.d(TAG, "Device state memory disabled, applying saved state")
-                repository.applySavedState()
-            }
-            previousActiveDevice = newDevice
+        previousActiveDevice = newDevice
+        repository.updateSpeakerState()
+        requestRestore(restoreSnapshot = true)
+    }
+
+    private fun requestRestore(restoreSnapshot: Boolean = false) {
+        restoreSnapshotPending = restoreSnapshotPending || restoreSnapshot
+        handler.removeCallbacks(retryRestore)
+        restoreAttempt = 0
+        restoreActiveOutput()
+    }
+
+    private fun restoreActiveOutput() {
+        val device = previousActiveDevice
+        val restoredSnapshot = restoreSnapshotPending && device != null &&
+            isDeviceStateMemoryEnabled &&
+            deviceStateManager.restoreSnapshot(deviceStateManager.deviceKey(device), repository)
+        if (restoredSnapshot || repository.applySavedState()) {
+            restoreSnapshotPending = false
+            return
+        }
+
+        if (restoreAttempt < RESTORE_RETRY_DELAYS_MS.size) {
+            handler.postDelayed(retryRestore, RESTORE_RETRY_DELAYS_MS[restoreAttempt++])
         } else {
-            repository.updateSpeakerState()
-            repository.applySavedState()
-            previousActiveDevice = null
+            Log.w(TAG, "Dolby effect remained unavailable after audio HAL startup")
         }
     }
 
@@ -152,7 +154,7 @@ class DolbyEffectService : Service() {
         "name=$productName,type=$type,id=$id,address=$address,isSink=$isSink"
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        repository.applySavedState()
+        if (!handler.hasCallbacks(retryRestore)) requestRestore()
         return START_STICKY
     }
 
@@ -175,6 +177,7 @@ class DolbyEffectService : Service() {
 
     companion object {
         private const val TAG = "DolbyEffectService"
+        private val RESTORE_RETRY_DELAYS_MS = longArrayOf(500, 1000, 2000, 4000)
 
         private val ATTRIBUTES_MEDIA = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)

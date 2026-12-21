@@ -127,7 +127,9 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
         }
     }
 
-    fun applySavedState() {
+    fun applySavedState(): Boolean = synchronized(effectLock) {
+        if (isReleased) return@synchronized false
+
         try {
             checkEffect()
             val enabled = defaultPrefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
@@ -135,9 +137,11 @@ class DolbyRepository(private val context: Context) : AutoCloseable {
             if (enabled) {
                 restoreSavedProfileIfNeeded()
             }
+            true
         } catch (e: RuntimeException) {
-            // The next playback or device callback retries if the audio HAL is starting.
+            releaseEffect()
             DolbyConstants.dlog(TAG, "Failed to apply saved state: ${e.message}")
+            false
         }
     }
 

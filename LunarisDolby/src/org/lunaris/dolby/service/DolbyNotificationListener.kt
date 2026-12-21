@@ -5,33 +5,32 @@
 
 package org.lunaris.dolby.service
 
-import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import org.lunaris.dolby.DolbyConstants
 import org.lunaris.dolby.data.AppProfileManager
-import org.lunaris.dolby.data.DolbyRepository
 
 class DolbyNotificationListener : NotificationListenerService() {
 
     private lateinit var appProfileManager: AppProfileManager
-    private lateinit var dolbyRepository: DolbyRepository
     private var lastActivePackage: String? = null
 
     override fun onCreate() {
         super.onCreate()
         DolbyConstants.dlog(TAG, "NotificationListener created")
         appProfileManager = AppProfileManager(this)
-        dolbyRepository = DolbyRepository(this)
-        initializeDolbySettings()
         startAppProfileMonitoringIfEnabled()
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         DolbyConstants.dlog(TAG, "NotificationListener connected")
-        initializeDolbySettings()
+        try {
+            DolbyEffectService.start(this)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not start the Dolby effect service", e)
+        }
         startAppProfileMonitoringIfEnabled()
     }
 
@@ -53,21 +52,6 @@ class DolbyNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
-    }
-
-    private fun initializeDolbySettings() {
-        try {
-            val prefs = getSharedPreferences("dolby_prefs", MODE_PRIVATE)
-            val savedProfile = prefs.getString(DolbyConstants.PREF_PROFILE, "0")?.toIntOrNull() ?: 0
-            val enabled = prefs.getBoolean(DolbyConstants.PREF_ENABLE, false)
-            DolbyConstants.dlog(TAG, "Initializing Dolby - enabled: $enabled, profile: $savedProfile")
-            if (enabled) {
-                dolbyRepository.setCurrentProfile(savedProfile)
-                dolbyRepository.setDolbyEnabled(true)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to initialize Dolby settings", e)
-        }
     }
 
     private fun startAppProfileMonitoringIfEnabled() {
@@ -94,7 +78,6 @@ class DolbyNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        dolbyRepository.close()
         super.onDestroy()
         DolbyConstants.dlog(TAG, "NotificationListener destroyed")
     }
